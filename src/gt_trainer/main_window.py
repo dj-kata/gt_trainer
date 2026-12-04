@@ -119,10 +119,6 @@ class MainWindow(QMainWindow):
         self.bpm.setRange(30, 240)
         self.bpm.setValue(int(self.settings.value("bpm", 90)))
         self.bpm.setSuffix(" BPM")
-        self.meter = QComboBox()
-        self.meter.addItem("4/4", 4)
-        self.meter.addItem("3/4", 3)
-        self.meter.addItem("6/8", 6)
         self.metronome = QPushButton("メトロノーム")
         self.metronome.setCheckable(True)
         self.metronome.clicked.connect(self.toggle_metronome)
@@ -137,7 +133,6 @@ class MainWindow(QMainWindow):
         tools.addWidget(refresh)
         tools.addStretch()
         tools.addWidget(self.bpm)
-        tools.addWidget(self.meter)
         tools.addWidget(self.metronome)
         tools.addWidget(self.calibrate)
         content.addWidget(toolbar)
@@ -269,9 +264,22 @@ class MainWindow(QMainWindow):
 
     def toggle_metronome(self, checked: bool) -> None:
         if checked:
-            self.audio.start_metronome(self.bpm.value(), self.meter.currentData(), self.output_device.currentData())
+            self.audio.start_metronome(
+                self.bpm.value(),
+                self._current_beats_per_bar(),
+                self.output_device.currentData(),
+            )
         else:
             self.audio.stop_metronome()
+
+    def _current_beats_per_bar(self) -> int:
+        if self.pages.currentWidget() is self.editor:
+            return self.editor.build_exercise().beats_per_bar
+        if self.pages.currentWidget() is self.practice:
+            exercise = self.practice.current_exercise()
+            if exercise is not None:
+                return exercise.beats_per_bar
+        return 4
 
     def _preview_editor_notes(self, midi_notes: list[int]) -> None:
         self.audio.preview_notes(midi_notes, self.output_device.currentData())
@@ -344,6 +352,7 @@ class MainWindow(QMainWindow):
         assess: bool,
         *,
         count_in_beats: int,
+        silent_count_in_beats: int = 0,
         start_step: int = 0,
         include_guide_notes: bool = False,
     ) -> None:
@@ -362,6 +371,7 @@ class MainWindow(QMainWindow):
             input_device=self.input_device.currentData(), assess=assess,
             include_notes=not assess or include_guide_notes,
             count_in_beats=count_in_beats,
+            silent_count_in_beats=silent_count_in_beats,
             start_step=start_step,
             timing_offset=self._timing_offset() if assess else 0.0,
         )
@@ -408,23 +418,28 @@ class MainWindow(QMainWindow):
         self.editor.set_running(True)
         self._start_menu_item(0)
 
-    def _start_menu_item(self, index: int) -> None:
+    def _start_menu_item(self, index: int, *, after_interval: bool = False) -> None:
         if self._menu_cancelled or not 0 <= index < len(self.active_menu_items):
             self._finish_practice_menu(cancelled=True)
             return
         self.active_menu_index = index
         self.active_menu_phase = "exercise"
         exercise, bpm = self.active_menu_items[index]
-        count_in = exercise.beats_per_bar if index == 0 else 0
+        if after_interval:
+            count_in = 3 * exercise.beats_per_bar
+        else:
+            count_in = exercise.beats_per_bar if index == 0 else 0
+        silent_count_in = 2 * exercise.beats_per_bar if after_interval else 0
         self.practice.set_menu_progress(
             index, len(self.active_menu_items), exercise.name, bpm,
-            assess=self.active_menu_assessment,
+            assess=self.active_menu_assessment, interval=after_interval,
         )
         self._play_exercise(
             exercise,
             bpm,
             self.active_menu_assessment,
             count_in_beats=count_in,
+            silent_count_in_beats=silent_count_in,
             include_guide_notes=self.active_menu_guide_notes,
         )
 
@@ -433,16 +448,7 @@ class MainWindow(QMainWindow):
         if self._menu_cancelled or next_index >= len(self.active_menu_items):
             self._finish_practice_menu(cancelled=self._menu_cancelled)
             return
-        exercise, bpm = self.active_menu_items[next_index]
-        self.active_menu_phase = "interval"
-        self.practice.set_menu_progress(
-            next_index, len(self.active_menu_items), exercise.name, bpm, interval=True,
-        )
-        self.practice.show_exercise(exercise, bpm, context="次に再生")
-        self.practice.scroll_score_to_start()
-        self.audio.play_interval(
-            bpm, exercise.beats_per_bar, self.output_device.currentData()
-        )
+        self._start_menu_item(next_index, after_interval=True)
 
     def _stop_practice(self) -> None:
         if self.active_menu_phase is not None:

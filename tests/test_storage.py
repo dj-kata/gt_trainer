@@ -31,6 +31,19 @@ def test_legacy_exercise_without_key_remains_compatible() -> None:
     })
 
     assert exercise.key_root is None
+    assert exercise.beats_per_bar == 4
+    assert exercise.beat_unit == 4
+
+
+def test_exercise_round_trip_preserves_time_signature(tmp_path) -> None:
+    storage = Storage(tmp_path / "meter.db")
+    saved = storage.save_exercise(Exercise(beats_per_bar=6, beat_unit=8))
+
+    loaded = storage.get_exercise(saved.id)
+
+    assert loaded is not None
+    assert (loaded.beats_per_bar, loaded.beat_unit) == (6, 8)
+    storage.close()
 
 
 def test_practice_menu_round_trip_preserves_duplicates_and_bpms(tmp_path) -> None:

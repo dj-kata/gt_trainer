@@ -272,6 +272,29 @@ def test_copy_and_paste_preserves_strings_regardless_of_paste_row() -> None:
     application.processEvents()
 
 
+def test_selected_note_spacing_can_be_doubled_and_undone() -> None:
+    application = QApplication.instance() or QApplication([])
+    grid = TabGrid()
+    grid.item(2, 3).setText("7h")
+    grid.item(2, 4).setText("9")
+    grid.item(4, 5).setText("3")
+    for row, column in ((2, 3), (2, 4), (4, 5)):
+        grid.item(row, column).setSelected(True)
+
+    grid.double_selection_spacing()
+
+    assert grid.item(2, 3).text() == "7h"
+    assert grid.item(2, 4).text() == ""
+    assert grid.item(2, 5).text() == "9"
+    assert grid.item(4, 7).text() == "3"
+    grid.undo_edit()
+    assert grid.item(2, 4).text() == "9"
+    assert grid.item(4, 5).text() == "3"
+    assert "選択範囲の間隔を2倍にする" in [action.text() for action in grid.actions()]
+    grid.close()
+    application.processEvents()
+
+
 def test_ctrl_x_cuts_selection_and_can_be_undone() -> None:
     application = QApplication.instance() or QApplication([])
     grid = TabGrid()
@@ -578,6 +601,29 @@ def test_editor_offers_triplet_subdivisions(tmp_path) -> None:
     assert values == [1, 2, 3, 4, 6]
     assert labels == ["4分音符", "8分音符", "12分音符", "16分音符", "24分音符"]
     assert page.subdivision.currentData() == 4
+    assert page.meter.currentData() == (4, 4)
+    page.close()
+    storage.close()
+    application.processEvents()
+
+
+def test_editor_saves_and_loads_each_scores_time_signature(tmp_path) -> None:
+    application = QApplication.instance() or QApplication([])
+    storage = Storage(tmp_path / "score_meter.db")
+    exercise = storage.save_exercise(Exercise(
+        name="6/8譜面",
+        beats_per_bar=6,
+        beat_unit=8,
+        bars=2,
+        notes=[TabNote(step=20, string=5, fret=3)],
+    ))
+    page = EditorPage(storage)
+
+    page.load_exercise(exercise)
+
+    assert page.meter.currentData() == (6, 8)
+    assert page.grid.columnCount() == 2 * 6 * page.subdivision.currentData()
+    assert (page.build_exercise().beats_per_bar, page.build_exercise().beat_unit) == (6, 8)
     page.close()
     storage.close()
     application.processEvents()
@@ -770,33 +816,24 @@ def test_playback_options_control_guide_audio_and_start_scroll() -> None:
     )
 
     assert [call["include_notes"] for call in calls] == [False, True]
+    assert [call["silent_count_in_beats"] for call in calls] == [0, 0]
     assert scroll_resets == [True]
 
 
-def test_menu_interval_immediately_shows_next_score_from_start() -> None:
-    events = []
+def test_menu_interval_and_next_score_are_started_as_one_playback() -> None:
+    calls = []
     first = Exercise(name="譜面A")
     second = Exercise(name="譜面B", beats_per_bar=3)
     window = SimpleNamespace(
         active_menu_index=0,
         active_menu_items=[(first, 60), (second, 30)],
-        active_menu_phase="exercise",
         _menu_cancelled=False,
-        practice=SimpleNamespace(
-            set_menu_progress=lambda *args, **kwargs: events.append("progress"),
-            show_exercise=lambda *args, **kwargs: events.append("show"),
-            scroll_score_to_start=lambda: events.append("scroll"),
-        ),
-        audio=SimpleNamespace(
-            play_interval=lambda *args: events.append("interval"),
-        ),
-        output_device=SimpleNamespace(currentData=lambda: 1),
+        _start_menu_item=lambda *args, **kwargs: calls.append((args, kwargs)),
     )
 
     MainWindow._start_menu_interval(window)
 
-    assert window.active_menu_phase == "interval"
-    assert events == ["progress", "show", "scroll", "interval"]
+    assert calls == [((1,), {"after_interval": True})]
 
 
 def test_main_window_saves_and_restores_geometry() -> None:

@@ -126,6 +126,7 @@ def render_exercise(
     bpm: int,
     *,
     count_in_beats: int = 4,
+    silent_count_in_beats: int = 0,
     include_notes: bool = True,
     sample_rate: int = SAMPLE_RATE,
     start_step: int = 0,
@@ -139,7 +140,8 @@ def render_exercise(
     total_seconds = count_in_beats * beat_seconds + body_seconds + 0.5
     audio = np.zeros(int(total_seconds * sample_rate), dtype=np.float32)
 
-    for beat in range(count_in_beats):
+    silent_count_in_beats = min(max(0, silent_count_in_beats), count_in_beats)
+    for beat in range(silent_count_in_beats, count_in_beats):
         start = int(beat * beat_seconds * sample_rate)
         sound = _click(beat % exercise.beats_per_bar == 0, sample_rate)
         audio[start:start + len(sound)] += sound
@@ -309,6 +311,7 @@ class AudioEngine(QObject):
         assess: bool = False,
         include_notes: bool = True,
         count_in_beats: int = 4,
+        silent_count_in_beats: int = 0,
         start_step: int = 0,
         timing_offset: float = 0.0,
         silent_click_steps: set[int] | None = None,
@@ -322,7 +325,8 @@ class AudioEngine(QObject):
             target=self._play_worker,
             args=(
                 exercise, bpm, output_device, input_device, assess, include_notes,
-                count_in_beats, start_step, timing_offset, silent_click_steps,
+                count_in_beats, silent_count_in_beats, start_step, timing_offset,
+                silent_click_steps,
             ),
             daemon=True,
         )
@@ -337,6 +341,7 @@ class AudioEngine(QObject):
         assess: bool,
         include_notes: bool,
         count_in_beats: int,
+        silent_count_in_beats: int,
         start_step: int,
         timing_offset: float,
         silent_click_steps: set[int] | None,
@@ -393,6 +398,7 @@ class AudioEngine(QObject):
         try:
             audio = render_exercise(
                 exercise, bpm, count_in_beats=count_in_beats,
+                silent_count_in_beats=silent_count_in_beats,
                 include_notes=include_notes, sample_rate=SAMPLE_RATE, start_step=start_step,
                 silent_click_steps=silent_click_steps,
             )

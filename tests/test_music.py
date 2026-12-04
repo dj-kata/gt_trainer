@@ -97,6 +97,27 @@ def test_practice_interval_has_two_silent_bars_then_one_click_bar() -> None:
     assert np.any(audio[8_000:12_000])
 
 
+def test_menu_count_in_and_score_share_one_unbroken_timeline() -> None:
+    exercise = Exercise(
+        steps_per_beat=4,
+        beats_per_bar=4,
+        notes=[TabNote(step=0, string=5, fret=0)],
+    )
+
+    audio = render_exercise(
+        exercise,
+        60,
+        count_in_beats=12,
+        silent_count_in_beats=8,
+        include_notes=False,
+        sample_rate=1_000,
+    )
+
+    assert not np.any(audio[:8_000])
+    for beat in range(8, 13):
+        assert np.any(audio[beat * 1_000:beat * 1_000 + 60])
+
+
 def test_attack_tracker_keeps_attack_time_and_ignores_sustain() -> None:
     sample_rate = 48_000
     block_size = 1024

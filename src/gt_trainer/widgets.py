@@ -4,7 +4,7 @@ import json
 
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QRect, QRegularExpression, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QRegularExpressionValidator
+from PySide6.QtGui import QAction, QColor, QKeySequence, QPainter, QPen, QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -260,6 +260,10 @@ class TabGrid(QTableWidget):
         self.setVerticalHeaderLabels(STRING_NAMES)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
+        self.double_spacing_action = QAction("選択範囲の間隔を2倍にする", self)
+        self.double_spacing_action.triggered.connect(self.double_selection_spacing)
+        self.addAction(self.double_spacing_action)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setEditTriggers(
@@ -482,6 +486,43 @@ class TabGrid(QTableWidget):
         self._apply_batch_edit(updates)
         self._select_positions(destinations)
 
+    def double_selection_spacing(self) -> None:
+        selected = self.selectedItems()
+        notes = [item for item in selected if parse_tab_cell(item.text().strip()) is not None]
+        if not notes:
+            return
+        anchor_column = min(item.column() for item in selected)
+        sources = {(item.row(), item.column()) for item in notes}
+        destinations = {
+            (item.row(), anchor_column + 2 * (item.column() - anchor_column)): item.text()
+            for item in notes
+        }
+        if any(column >= self.columnCount() for _, column in destinations):
+            QMessageBox.warning(
+                self,
+                "間隔を2倍にできません",
+                "変換後の音符が譜面の末尾を越えます。小節数を増やしてから実行してください。",
+            )
+            return
+        conflicts = [
+            (row, column)
+            for row, column in destinations
+            if (row, column) not in sources
+            and self.item(row, column) is not None
+            and self.item(row, column).text().strip()
+        ]
+        if conflicts:
+            QMessageBox.warning(
+                self,
+                "間隔を2倍にできません",
+                "移動先に選択範囲外の音符があります。移動先を空けてから実行してください。",
+            )
+            return
+        updates = {position: "" for position in sources}
+        updates.update(destinations)
+        self._apply_batch_edit(updates)
+        self._select_positions(list(destinations))
+
     def _handle_control_shortcut(self, key: int) -> bool:
         if key == Qt.Key.Key_C:
             self.copy_selection()
@@ -693,6 +734,18 @@ class EditorPage(QWidget):
         self.subdivision.addItem("16分音符", 4)
         self.subdivision.addItem("24分音符", 6)
         self.subdivision.setCurrentIndex(self.subdivision.findData(4))
+        self.meter = QComboBox()
+        for label, beats_per_bar, beat_unit in (
+            ("4/4", 4, 4),
+            ("3/4", 3, 4),
+            ("2/4", 2, 4),
+            ("2/2", 2, 2),
+            ("3/8", 3, 8),
+            ("6/8", 6, 8),
+            ("9/8", 9, 8),
+            ("12/8", 12, 8),
+        ):
+            self.meter.addItem(label, (beats_per_bar, beat_unit))
         self.key_root = QComboBox()
         self.key_root.addItem("未設定", None)
         for pitch_class, label in enumerate((
@@ -705,6 +758,8 @@ class EditorPage(QWidget):
         controls.addWidget(self.name, 2)
         controls.addWidget(QLabel("小節数"))
         controls.addWidget(self.bars)
+        controls.addWidget(QLabel("拍子"))
+        controls.addWidget(self.meter)
         controls.addWidget(QLabel("分割"))
         controls.addWidget(self.subdivision)
         controls.addWidget(QLabel("Key"))
@@ -746,6 +801,7 @@ class EditorPage(QWidget):
         root.addLayout(buttons)
 
         self.bars.valueChanged.connect(self._resize)
+        self.meter.currentIndexChanged.connect(self._resize)
         self.subdivision.currentIndexChanged.connect(self._resize)
         self.key_root.currentIndexChanged.connect(self._update_staff)
         self.grid.itemChanged.connect(self._update_staff)
@@ -762,7 +818,12 @@ class EditorPage(QWidget):
 
     def _resize(self) -> None:
         steps = self.subdivision.currentData()
-        self.grid.configure(self.bars.value() * 4 * steps, steps)
+        beats_per_bar, _ = self.meter.currentData()
+        self.grid.configure(
+            self.bars.value() * beats_per_bar * steps,
+            steps,
+            beats_per_bar,
+        )
         self._update_staff()
 
     def _update_staff(self) -> None:
@@ -791,11 +852,13 @@ class EditorPage(QWidget):
         self.stop_button.setEnabled(running)
 
     def build_exercise(self) -> Exercise:
+        beats_per_bar, beat_unit = self.meter.currentData()
         return Exercise(
             id=self.exercise_id,
             name=self.name.text().strip() or "名称未設定",
             steps_per_beat=self.subdivision.currentData(),
-            beats_per_bar=4,
+            beats_per_bar=beats_per_bar,
+            beat_unit=beat_unit,
             bars=self.bars.value(),
             key_root=self.key_root.currentData(),
             notes=self.grid.notes(),
@@ -816,6 +879,12 @@ class EditorPage(QWidget):
         self.exercise_id = exercise.id
         self.name.setText(exercise.name)
         self.bars.setValue(exercise.bars)
+        meter_index = next((
+            index
+            for index in range(self.meter.count())
+            if self.meter.itemData(index) == (exercise.beats_per_bar, exercise.beat_unit)
+        ), -1)
+        self.meter.setCurrentIndex(meter_index if meter_index >= 0 else 0)
         index = self.subdivision.findData(exercise.steps_per_beat)
         self.subdivision.setCurrentIndex(max(0, index))
         key_index = self.key_root.findData(exercise.key_root)
@@ -853,6 +922,7 @@ class EditorPage(QWidget):
         self.exercise_id = None
         self.name.setText("新しい練習")
         self.bars.setValue(1)
+        self.meter.setCurrentIndex(0)
         self.key_root.setCurrentIndex(0)
         self.grid.clearContents()
         self._resize()
