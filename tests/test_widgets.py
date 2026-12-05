@@ -771,14 +771,17 @@ def test_practice_menu_allows_duplicate_scores_with_independent_bpms(tmp_path) -
     assert requested[0][2]
     page.set_running(True, True)
     assert not page.assessment_guide_notes.isEnabled()
+    assert not page.play_item_button.isEnabled()
     assert "お手本音あり" in page.status.text()
     page.set_running(False)
     item_previews = []
     page.preview_item_requested.connect(
         lambda selected_exercise, bpm: item_previews.append((selected_exercise.id, bpm))
     )
-    page.preview_item_button.click()
+    assert page.play_item_button.isEnabled()
+    page.play_item_button.click()
     assert item_previews == [(exercise.id, 70)]
+    assert page.practice_tabs.currentIndex() == 1
     page.show_exercise(Exercise(name="再生で一時表示", notes=[]), 120, context="再生中")
     assert page.preview_title_label.text() == "再生中: 再生で一時表示 / 120 BPM"
     page.show_selected_exercise()

@@ -1010,12 +1010,16 @@ class PracticePage(QWidget):
         self.move_up_button.clicked.connect(lambda: self._move_item(-1))
         self.move_down_button.clicked.connect(lambda: self._move_item(1))
         self.remove_item_button.clicked.connect(self._remove_item)
+        self.play_item_button = QPushButton("▶  選択した1曲を再生")
+        self.play_item_button.setEnabled(False)
+        self.play_item_button.clicked.connect(self._preview_selected_item)
         self.edit_item_button = QPushButton("TABを編集")
         self.edit_item_button.clicked.connect(self._edit)
         order_row.addWidget(self.move_up_button)
         order_row.addWidget(self.move_down_button)
         order_row.addWidget(self.remove_item_button)
         order_row.addStretch()
+        order_row.addWidget(self.play_item_button)
         order_row.addWidget(self.edit_item_button)
         menu_layout.addLayout(order_row)
 
@@ -1271,6 +1275,10 @@ class PracticePage(QWidget):
             bpm = bpm_editor.value() if isinstance(bpm_editor, QSpinBox) else 90
             self.show_exercise(exercise, bpm, context="選択中")
             self.preview_item_button.setEnabled(True)
+            self.play_item_button.setEnabled(True)
+        else:
+            self.preview_item_button.setEnabled(False)
+            self.play_item_button.setEnabled(False)
 
     def _preview_selected_item(self) -> None:
         exercise = self.current_exercise()
@@ -1315,6 +1323,7 @@ class PracticePage(QWidget):
         self.preview_title_label.setText("プレビューするメニュー項目を選択してください")
         self.preview_duration_label.clear()
         self.preview_item_button.setEnabled(False)
+        self.play_item_button.setEnabled(False)
 
     def _start(self, assess: bool) -> None:
         menu = self.build_menu()
@@ -1343,10 +1352,11 @@ class PracticePage(QWidget):
             self.menu_combo, self.new_menu_button, self.menu_name, self.save_menu_button,
             self.exercise_picker, self.item_bpm, self.add_item_button, self.menu_items,
             self.move_up_button, self.move_down_button, self.remove_item_button,
-            self.edit_item_button, self.preview_item_button,
+            self.play_item_button, self.edit_item_button, self.preview_item_button,
             self.assessment_guide_notes,
         ):
             widget.setEnabled(not running)
+        self.play_item_button.setEnabled(not running and self.current_exercise() is not None)
         self.preview_item_button.setEnabled(not running and self.current_exercise() is not None)
         if not running:
             self._status_context = ""
